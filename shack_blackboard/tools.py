@@ -1,5 +1,9 @@
 """
 MCP tool schema definitions and dispatch logic.
+
+``TOOLS_SCHEMA`` lists every tool this server exposes, in the format the
+``tools/list`` method returns.  ``dispatch_tool`` is the single entry point
+that executes a named tool against the shared state.
 """
 
 from __future__ import annotations
@@ -121,6 +125,19 @@ TOOLS_SCHEMA = [
 
 
 def _required_str(args: Any, field: str) -> str:
+    """Extract a required string field from *args*.
+
+    Args:
+        args: The tool ``arguments`` value, expected to be a ``dict``.
+        field: The field name to extract.
+
+    Returns:
+        The field value as a ``str``.
+
+    Raises:
+        ValueError: If ``args`` is not a dict, the field is absent, or its
+            value is not a string.
+    """
     if not isinstance(args, dict):
         raise ValueError(f"Missing or invalid parameter: {field} (must be a string)")
     val = args.get(field)
@@ -130,7 +147,23 @@ def _required_str(args: Any, field: str) -> str:
 
 
 def dispatch_tool(name: str, args: Any, state: SharedState, lock: threading.Lock) -> dict:
-    """Execute a named tool and return the MCP result object."""
+    """Execute a named tool and return the MCP result object.
+
+    Acquires *lock* for the full duration of the call so that concurrent
+    requests from the async server loop cannot interleave mutations.
+
+    Args:
+        name: The tool name, e.g. ``"write_blackboard"``.
+        args: The ``arguments`` dict from the ``tools/call`` params.
+        state: The shared in-memory state.
+        lock: The server-wide mutex.
+
+    Returns:
+        A ``{"content": [...]}`` dict suitable for a ``tools/call`` response.
+
+    Raises:
+        ValueError: For invalid or missing arguments, or an unknown tool name.
+    """
     with lock:
         return _dispatch(name, args, state)
 

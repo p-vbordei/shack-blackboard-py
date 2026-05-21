@@ -1,4 +1,4 @@
-"""Integration tests for tool dispatch (tools.py layer)."""
+"""Tests for the dispatch_tool entry point covering all tools, error paths, and edge cases."""
 
 import json
 import threading
@@ -113,3 +113,126 @@ def test_missing_key_param_raises():
 def test_empty_key_raises():
     with pytest.raises(ValueError):
         call("write_blackboard", {"key": "", "value": 1})
+
+
+# --- Additional write/read error paths ---
+
+def test_write_missing_value_param_raises():
+    with pytest.raises(ValueError, match="value"):
+        call("write_blackboard", {"key": "k"})
+
+
+def test_write_key_too_long_raises():
+    with pytest.raises(ValueError):
+        call("write_blackboard", {"key": "x" * 513, "value": 1})
+
+
+def test_read_non_string_key_raises():
+    with pytest.raises(ValueError):
+        call("read_blackboard", {"key": 42})
+
+
+def test_write_falsy_value_stored():
+    state, lock = make_env()
+    call("write_blackboard", {"key": "flag", "value": False}, state, lock)
+    result = call("read_blackboard", {"key": "flag"}, state, lock)
+    assert json.loads(result["content"][0]["text"]) is False
+
+
+def test_write_null_value_stored():
+    state, lock = make_env()
+    call("write_blackboard", {"key": "n", "value": None}, state, lock)
+    result = call("read_blackboard", {"key": "n"}, state, lock)
+    assert json.loads(result["content"][0]["text"]) is None
+
+
+def test_list_keys_empty():
+    result = call("list_keys", {})
+    assert json.loads(result["content"][0]["text"]) == []
+
+
+# --- Additional publish/poll error paths ---
+
+def test_publish_missing_message_raises():
+    with pytest.raises(ValueError, match="message"):
+        call("publish", {"topic": "t"})
+
+
+def test_publish_empty_topic_raises():
+    with pytest.raises(ValueError):
+        call("publish", {"topic": "", "message": "x"})
+
+
+def test_poll_topic_missing_cursor_raises():
+    with pytest.raises(ValueError, match="cursor"):
+        call("poll_topic", {"topic": "t"})
+
+
+def test_poll_topic_negative_cursor_raises():
+    with pytest.raises(ValueError, match="cursor"):
+        call("poll_topic", {"topic": "t", "cursor": -1})
+
+
+def test_poll_topic_float_cursor_raises():
+    with pytest.raises(ValueError, match="cursor"):
+        call("poll_topic", {"topic": "t", "cursor": 1.5})
+
+
+def test_poll_unknown_topic_returns_empty():
+    result = call("poll_topic", {"topic": "no-such-topic", "cursor": 0})
+    data = json.loads(result["content"][0]["text"])
+    assert data["messages"] == []
+    assert data["next_cursor"] == 0
+
+
+def test_list_topics_empty():
+    result = call("list_topics", {})
+    assert json.loads(result["content"][0]["text"]) == []
+
+
+# --- Additional lock error paths ---
+
+def test_acquire_lock_missing_owner_raises():
+    with pytest.raises(ValueError):
+        call("acquire_lock", {"resource": "r"})
+
+
+def test_acquire_lock_empty_resource_raises():
+    with pytest.raises(ValueError):
+        call("acquire_lock", {"resource": "", "owner": "o"})
+
+
+def test_acquire_lock_ttl_ms_non_int_raises():
+    with pytest.raises(ValueError, match="ttl_ms"):
+        call("acquire_lock", {"resource": "r", "owner": "o", "ttl_ms": "fast"})
+
+
+def test_release_lock_missing_resource_raises():
+    with pytest.raises(ValueError):
+        call("release_lock", {"owner": "o"})
+
+
+def test_release_nonexistent_lock_returns_false():
+    result = call("release_lock", {"resource": "ghost", "owner": "anyone"})
+    assert result["released"] is False
+
+
+# --- Result structure ---
+
+def test_write_result_content_structure():
+    result = call("write_blackboard", {"key": "k", "value": 1})
+    assert isinstance(result["content"], list)
+    assert result["content"][0]["type"] == "text"
+    assert "k" in result["content"][0]["text"]
+
+
+def test_acquire_result_has_acquired_field():
+    result = call("acquire_lock", {"resource": "r", "owner": "a"})
+    assert "acquired" in result
+
+
+def test_release_result_has_released_field():
+    state, lock = make_env()
+    call("acquire_lock", {"resource": "r", "owner": "a"}, state, lock)
+    result = call("release_lock", {"resource": "r", "owner": "a"}, state, lock)
+    assert "released" in result
