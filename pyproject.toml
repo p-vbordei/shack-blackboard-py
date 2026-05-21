@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=42"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shack-blackboard"
+version = "0.1.0"
+description = "Shared-state MCP server providing a blackboard, pub/sub topics, and named locks for multi-agent coordination"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Vlad Bordei", email = "bordeivlad@gmail.com" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+shack-blackboard = "shack_blackboard.server:run"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["shack_blackboard*"]
